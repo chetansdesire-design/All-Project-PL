@@ -1,0 +1,1464 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Pro Project Tracker - Secure</title>
+    <script src="https://www.gstatic.com/firebasejs/9.12.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.12.1/firebase-database-compat.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+    <style>
+        * { box-sizing: border-box; }
+        body { font-family: 'Segoe UI', sans-serif; background: #f4f7f6; padding: 20px; color: #333; margin: 0; }
+        .container { max-width: 1000px; margin: auto; }
+        .hidden { display: none !important; }
+
+        /* Modals */
+        #login-overlay, #settings-overlay, #project-overlay, #entry-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(244, 247, 246, 0.95); display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 1000; padding: 10px; }
+        #project-overlay, #entry-overlay { z-index: 1100; }
+        #login-overlay input { width: 260px; max-width: 100%; }
+        .modal { background: white; padding: 30px; border-radius: 10px; box-shadow: 0 10px 25px rgba(0,0,0,0.2); width: 95%; max-width: 1150px; max-height: 90vh; overflow-y: auto; position: relative; }
+        .modal.small { max-width: 420px; }
+        .modal.small label { display: block; margin-bottom: 12px; font-size: 13px; font-weight: 600; color: #555; }
+        .modal.small label input, .modal.small label select { display: block; width: 100%; margin-top: 4px; font-weight: normal; }
+        .close-btn { position: absolute; top: 15px; right: 20px; font-size: 24px; cursor: pointer; color: #aaa; background: none; border: none; padding: 0;}
+        .close-btn:hover { color: #333; }
+
+        /* Header & Summaries (Centered) */
+        .header-row { display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; margin-bottom: 25px; gap: 15px; }
+        .print-header { display: flex; flex-direction: column; align-items: center; }
+        #header-project-name { margin: 0; font-size: 24px; }
+        #header-project-meta { margin: 6px 0 0; font-size: 14px; color: #555; }
+        #header-project-value { margin: 5px 0; font-size: 16px; color: #d32f2f; font-weight: bold; }
+        .header-controls { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; align-items: center; }
+        .header-controls button { color: white; border: none; }
+        .search-group { display: flex; gap: 2px; }
+        #search-bill { width: 140px; }
+
+        .summary-bar { display: flex; gap: 10px; margin-bottom: 20px; flex-wrap: wrap; }
+        .box { flex: 1; min-width: 130px; padding: 15px; border-radius: 8px; text-align: center; font-weight: bold; border: 1px solid rgba(0,0,0,0.05); display: flex; flex-direction: column; justify-content: center;}
+        .box-purchase { background-color: #e3f2fd; color: #1565c0; }
+        .box-labour { background-color: #f1f8e9; color: #2e7d32; }
+        .box-total { background-color: #fff3e0; color: #ef6c00; }
+        .box-received { background-color: #ede7f6; color: #5e35b1; }
+        .box-pending { background-color: #fce4ec; color: #c2185b; }
+        .box-profit { background-color: #e0f2f1; color: #00695c; }
+
+        /* Status badges */
+        .badge { display: inline-block; padding: 2px 10px; border-radius: 12px; font-size: 12px; font-weight: bold; }
+        .st-ongoing { background: #e3f2fd; color: #1565c0; }
+        .st-completed { background: #e8f5e9; color: #2e7d32; }
+        .st-onhold { background: #fff3e0; color: #ef6c00; }
+        .st-cancelled { background: #eceff1; color: #546e7a; }
+        .tag-project { background: #fce4ec; color: #c2185b; }
+        .tag-entry { background: #e3f2fd; color: #1565c0; }
+        .tag-receipt { background: #ede7f6; color: #5e35b1; }
+
+        /* Sections & Inputs */
+        .entry-section, .settings-section { background: white; padding: 15px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); margin-bottom: 30px; }
+        .settings-section h3 { margin-top: 0; }
+        .section-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; flex-wrap: wrap; gap: 10px; }
+        .section-head h3 { margin: 0; }
+        .input-row { display: flex; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+        .action-row { display: flex; gap: 8px; }
+        input, select, button { padding: 8px; border-radius: 5px; border: 1px solid #ddd; font-family: inherit; }
+        button { cursor: pointer; transition: 0.2s; }
+        button:hover { opacity: 0.9; }
+
+        /* Buttons */
+        .btn-add { background: #27ae60; color: white; border: none; padding: 0 20px; font-weight: bold;}
+        .btn-del { background: #e74c3c; color: white; border: none; padding: 2px 8px; border-radius: 3px; font-size: 12px; }
+        .btn-edit { background: #3498db; color: white; border: none; padding: 2px 8px; border-radius: 3px; font-size: 12px; margin-left: 10px; }
+        .btn-row-edit, .btn-restore { background: #3498db; color: white; border: none; padding: 2px 8px; border-radius: 3px; font-size: 12px; margin-right: 4px; }
+        .btn-restore { background: #27ae60; }
+        .btn-save { background: #27ae60; color: white; border: none; font-weight: bold; padding: 10px 20px; width: 100%; }
+        .btn-settings { background: #34495e; color: white; border: none; padding: 6px 10px; }
+        .btn-pdf { background:#8e44ad; color:white; border:none; padding: 5px 15px; }
+        .btn-xls { background:#1e7e45; color:white; border:none; padding: 5px 15px; }
+        .btn-empty { background:#c0392b; color:white; border:none; padding: 5px 15px; }
+
+        /* Tables */
+        .head-material { background-color: #e3f2fd; padding: 10px; border-radius: 5px; color: #1976d2; margin-bottom: 0; }
+        .head-labour { background-color: #f1f8e9; padding: 10px; border-radius: 5px; color: #388e3c; margin-bottom: 0; }
+        .head-received { background-color: #ede7f6; padding: 10px; border-radius: 5px; color: #5e35b1; margin-bottom: 0; }
+        .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; margin-bottom: 30px; }
+        table { width: 100%; border-collapse: collapse; background: white; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
+        th { background-color: #f8f9fa; padding: 12px; border: 1px solid #ddd; text-align: center; }
+        td { padding: 10px; border: 1px solid #eee; text-align: center; }
+        td.action-col { white-space: nowrap; }
+        .neg { color: #d32f2f; }
+        .pos { color: #2e7d32; }
+        .muted { color: #888; }
+
+        /* Overview / PDF table */
+        .overview-controls { display: flex; gap: 10px; align-items: center; font-size: 13px; flex-wrap: wrap; }
+        #overview-table { min-width: 900px; }
+        #overview-table th, #overview-table td { padding: 7px 6px; font-size: 12px; border: 1px solid #ccc; }
+        #overview-table td.name { text-align: left; font-weight: bold; }
+        #overview-table.no-profit .col-profit { display: none; }
+        .pdf-title { text-align: center; margin: 0 0 4px; }
+        .pdf-sub { text-align: center; margin: 0 0 12px; font-size: 12px; color: #666; }
+        /* During PDF export, render at full width regardless of screen size */
+        #export-target.pdf-mode { width: 1100px; }
+        #export-target.pdf-mode .table-wrap { overflow: visible; }
+
+        #trash-table th, #trash-table td, #dup-table th, #dup-table td { font-size: 13px; padding: 8px; }
+        .search-banner { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; background: #fff8e1; border: 1px solid #ffe082; color: #6d4c00; padding: 10px 14px; border-radius: 8px; margin-bottom: 15px; font-size: 14px; }
+        .search-banner button { background: #6d4c00; color: white; border: none; padding: 5px 12px; }
+        mark { background: #ffeb3b; color: inherit; padding: 0 1px; border-radius: 2px; }
+        .btn-scan { background:#e67e22; color:white; border:none; padding: 5px 15px; }
+        .dup-item { display: block; margin: 2px 0; }
+        button:disabled { opacity: 0.5; cursor: wait; }
+        /* Type-to-search dropdown */
+        .combo { position: relative; }
+        .combo > input { width: 100%; }
+        .combo-list { position: absolute; top: calc(100% + 2px); left: 0; right: 0; min-width: 220px; max-height: 280px; overflow-y: auto; background: white; border: 1px solid #ccc; border-radius: 6px; box-shadow: 0 8px 20px rgba(0,0,0,0.15); z-index: 1300; text-align: left; }
+        .combo-item { padding: 8px 10px; cursor: pointer; font-size: 14px; border-bottom: 1px solid #f2f2f2; }
+        .combo-item small { display: block; color: #888; font-size: 11px; }
+        .combo-item.active, .combo-item:hover { background: #e3f2fd; }
+        .combo-add { color: #1e7e45; font-weight: 600; }
+        .combo-empty { padding: 8px 10px; color: #999; font-size: 13px; }
+        .party-combo { flex: 2; min-width: 160px; }
+        .modal .combo-list { max-height: 200px; }
+        .project-combo { width: 280px; }
+        #vendor-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(244, 247, 246, 0.95); display: flex; justify-content: center; align-items: center; z-index: 1200; padding: 10px; }
+        #vendor-table th, #vendor-table td { font-size: 13px; padding: 8px; }
+        .btn-vendor { background:#2980b9; color:white; border:none; padding: 5px 15px; }
+        .trash-note { font-size: 12px; color: #888; margin: 0 0 10px; }
+
+        /* ---------- Tablet ---------- */
+        @media (max-width: 900px) {
+            .box { flex: 1 1 calc(33.33% - 10px); }
+        }
+
+        /* ---------- Mobile ---------- */
+        @media (max-width: 640px) {
+            body { padding: 10px; }
+            input, select { font-size: 16px; } /* stops iOS zooming into fields */
+            .modal { padding: 20px 15px; width: 100%; max-height: 95vh; }
+            #header-project-name { font-size: 20px; }
+            #header-project-meta { font-size: 12px; }
+            .header-controls { width: 100%; }
+            .project-combo { flex: 1 1 100%; width: auto; }
+            .header-controls > button { flex: 1 1 calc(25% - 6px); }
+            .search-group { flex: 1 1 100%; }
+            #search-bill { flex: 1; width: auto; }
+
+            .box { flex: 1 1 calc(50% - 10px); min-width: 0; padding: 10px; font-size: 13px; }
+            .box small { font-size: 11px !important; }
+
+            .input-row > * { flex: 1 1 calc(50% - 8px) !important; width: auto !important; min-width: 0; }
+            .input-row > .party-combo { flex-basis: 100% !important; }
+            .action-row { flex-direction: column; }
+            .btn-add { padding: 12px; }
+
+            .settings-section { padding: 12px; }
+            .overview-controls { width: 100%; }
+            .overview-controls button { flex: 1 1 auto; }
+
+            /* Entry tables become stacked cards */
+            table.cards thead { display: none; }
+            table.cards, table.cards tbody { display: block; box-shadow: none; background: transparent; }
+            table.cards tr { display: block; background: white; border: 1px solid #e3e3e3; border-radius: 8px; margin-bottom: 10px; padding: 4px 10px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
+            table.cards td { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; border: none; border-bottom: 1px dashed #eee; padding: 7px 0; text-align: right; }
+            table.cards td:last-child { border-bottom: none; }
+            table.cards td::before { content: attr(data-label); font-weight: 600; color: #666; text-align: left; flex-shrink: 0; }
+            table.cards td.action-col { justify-content: flex-end; }
+            table.cards td.action-col button { padding: 6px 12px; font-size: 13px; }
+            table.cards td[colspan] { display: block; text-align: center; }
+            table.cards td[colspan]::before { content: none; }
+        }
+
+        /* Print Styles */
+        @media print {
+            * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+            .header-row > div:not(.print-header), .entry-section, .action-col, .btn-edit { display: none !important; }
+            .print-header { display: flex !important; }
+            body { background: white; padding: 0; }
+            .container { max-width: 100%; box-shadow: none; }
+            .hide-on-print { display: none !important; }
+            .summary-bar { display: flex; justify-content: space-between; gap: 15px; }
+        }
+    </style>
+</head>
+<body>
+
+<div id="login-overlay">
+    <h2>Project Tracker Login</h2>
+    <input type="password" id="pass" placeholder="Enter Password" onkeyup="if(event.key === 'Enter') checkLogin()">
+    <button onclick="checkLogin()" style="margin-top:10px; padding:10px 20px; background:#3498db; color:white; border:none; font-weight:bold;">Login</button>
+</div>
+
+<!-- New / Edit Project -->
+<div id="project-overlay" class="hidden">
+    <div class="modal small">
+        <button class="close-btn" onclick="closeProjectModal()">&times;</button>
+        <h2 id="pm-title" style="margin-top:0;">New Project</h2>
+        <label>Project Name <input type="text" id="pm-name"></label>
+        <label>Project Value (₹) <input type="number" id="pm-value"></label>
+        <label>Start Date <input type="date" id="pm-start"></label>
+        <label>Status
+            <select id="pm-status">
+                <option>Ongoing</option>
+                <option>Completed</option>
+                <option>On Hold</option>
+                <option>Cancelled</option>
+            </select>
+        </label>
+        <label>Completion Date (optional) <input type="date" id="pm-end"></label>
+        <button class="btn-save" onclick="saveProject()">Save Project</button>
+    </div>
+</div>
+
+<!-- Edit Entry / Payment -->
+<div id="entry-overlay" class="hidden">
+    <div class="modal small">
+        <button class="close-btn" onclick="closeEntryModal()">&times;</button>
+        <h2 id="em-title" style="margin-top:0;">Edit Entry</h2>
+        <label>Date <input type="date" id="em-date"></label>
+        <label>Category
+            <select id="em-cat" onchange="updateEntryModalLabels()">
+                <option value="purchase">Material</option>
+                <option value="labour">Labour</option>
+                <option value="receipt">Payment Received (Customer)</option>
+            </select>
+        </label>
+        <label><span id="em-party-label">Vendor / Party</span> <div class="combo"><input type="text" id="em-party" placeholder="Type to search vendor"></div></label>
+        <label><span id="em-bill-label">Bill No.</span> <input type="text" id="em-bill"></label>
+        <label id="em-qty-wrap">Qty <input type="number" id="em-qty"></label>
+        <label>Amount (₹) <input type="number" id="em-amt"></label>
+        <label>Notes <input type="text" id="em-note"></label>
+        <button class="btn-save" onclick="saveEntryEdit()">Save Changes</button>
+    </div>
+</div>
+
+<!-- Add / Edit Vendor -->
+<div id="vendor-overlay" class="hidden">
+    <div class="modal small">
+        <button class="close-btn" onclick="closeVendorModal()">&times;</button>
+        <h2 id="vm-title" style="margin-top:0;">Add Vendor</h2>
+        <label>Vendor Name * <input type="text" id="vm-name"></label>
+        <label>Supplies
+            <select id="vm-type">
+                <option value="Material">Material</option>
+                <option value="Labour">Labour / Installation</option>
+                <option value="Both">Both</option>
+            </select>
+        </label>
+        <label>Phone <input type="tel" id="vm-phone"></label>
+        <label>GSTIN <input type="text" id="vm-gstin" maxlength="15" style="text-transform:uppercase;"></label>
+        <label>Notes / Address <input type="text" id="vm-note"></label>
+        <button class="btn-save" onclick="saveVendor()">Save Vendor</button>
+    </div>
+</div>
+
+<div id="settings-overlay" class="hidden">
+    <div class="modal">
+        <button class="close-btn" onclick="toggleSettings(false)">&times;</button>
+        <h2 style="margin-top:0;">Settings & Overview</h2>
+        <div class="settings-section">
+            <h3>Change Password</h3>
+            <div class="input-row">
+                <input type="password" id="old-pass" placeholder="Current Password">
+                <input type="password" id="new-pass" placeholder="New Password">
+                <button onclick="changePassword()" style="background:#e67e22; color:white; border:none; font-weight:bold;">Update Password</button>
+            </div>
+        </div>
+
+        <div class="settings-section">
+            <div class="section-head">
+                <h3>🏪 Vendors <span id="vendor-count" class="muted" style="font-size:14px;"></span></h3>
+                <div class="overview-controls">
+                    <input type="search" id="vendor-filter" placeholder="Search vendors..." oninput="renderVendors()">
+                    <button onclick="importVendors()" class="btn-scan" title="Adds party names already used in your entries">⤵ Import from entries</button>
+                    <button onclick="openVendorModal(null)" class="btn-vendor">+ Add Vendor</button>
+                </div>
+            </div>
+            <p class="trash-note">Material and Labour entries can only use vendors from this list. The Party Name box shows Material vendors for Material entries and Labour vendors for Labour entries ("Both" appears in both).</p>
+            <div class="table-wrap" style="margin-bottom:0; max-height: 420px; overflow-y: auto;">
+                <table id="vendor-table" class="cards">
+                    <thead><tr><th>Vendor</th><th>Type</th><th>Phone</th><th>GSTIN</th><th>Entries · Amount</th><th class="action-col">Action</th></tr></thead>
+                    <tbody id="vendor-body"></tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="settings-section">
+            <div class="section-head">
+                <h3>Global Projects Overview</h3>
+                <div class="overview-controls">
+                    <label>Status:
+                        <select id="ov-status" onchange="renderOverview()">
+                            <option value="">All</option>
+                            <option>Ongoing</option>
+                            <option>Completed</option>
+                            <option>On Hold</option>
+                            <option>Cancelled</option>
+                        </select>
+                    </label>
+                    <label><input type="checkbox" id="ov-pending-only" onchange="renderOverview()"> Pending payments only</label>
+                    <label><input type="checkbox" id="ov-show-profit" checked onchange="renderOverview()"> Show profit</label>
+                    <button onclick="exportToPDF()" class="btn-pdf">📥 Export PDF</button>
+                    <button onclick="exportToExcel()" class="btn-xls">📊 Export Excel</button>
+                </div>
+            </div>
+
+            <div id="export-target">
+                <h2 class="pdf-title">Projects Overview</h2>
+                <p class="pdf-sub" id="pdf-sub"></p>
+                <div class="table-wrap">
+                    <table id="overview-table">
+                        <thead>
+                            <tr>
+                                <th>S.No</th>
+                                <th>Start Date</th>
+                                <th>Project Name</th>
+                                <th>Status</th>
+                                <th>Project Value</th>
+                                <th>Amount Received</th>
+                                <th>Pending from Customer</th>
+                                <th>Total Expenses</th>
+                                <th class="col-profit">Net Profit</th>
+                                <th class="col-profit">Profit %</th>
+                                <th class="col-profit">Cash Balance<br><small>(Received − Expenses)</small></th>
+                            </tr>
+                        </thead>
+                        <tbody id="overview-body"><tr><td colspan="11">Loading data...</td></tr></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div class="settings-section">
+            <div class="section-head">
+                <h3>🔁 Duplicate Bill Check</h3>
+                <button onclick="scanDuplicates()" class="btn-scan">Scan all projects</button>
+            </div>
+            <p class="trash-note">New duplicates are blocked when you add or edit an entry. Use this scan to find duplicates already saved before that check existed.</p>
+            <div class="table-wrap" style="margin-bottom:0;">
+                <table id="dup-table" class="cards">
+                    <thead><tr><th>Type</th><th>Bill / Ref No.</th><th>Party</th><th>Found In</th></tr></thead>
+                    <tbody id="dup-body"><tr><td colspan="4" class="muted">Click "Scan all projects".</td></tr></tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="settings-section">
+            <div class="section-head">
+                <h3>🗑 Recycle Bin <span id="trash-count" class="muted" style="font-size:14px;"></span></h3>
+                <button onclick="emptyTrash()" class="btn-empty">Empty Recycle Bin</button>
+            </div>
+            <p class="trash-note">Deleted projects, entries and payments stay here for 30 days and can be restored. After 30 days they are removed permanently.</p>
+            <div class="table-wrap" style="margin-bottom:0;">
+                <table id="trash-table" class="cards">
+                    <thead><tr><th>Deleted On</th><th>Type</th><th>Project</th><th>Details</th><th>Amount / Value</th><th class="action-col">Action</th></tr></thead>
+                    <tbody id="trash-body"><tr><td colspan="6">Loading...</td></tr></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="app" class="container hidden">
+    <div class="header-row">
+        <div class="print-header">
+            <h1 id="header-project-name">Select Project</h1>
+            <p id="header-project-meta"></p>
+            <p id="header-project-value">Project Value: ₹0</p>
+        </div>
+        <div class="header-controls">
+            <div class="combo project-combo">
+                <input type="text" id="project-search" placeholder="📁 Type to search project...">
+            </div>
+            <select id="project-switcher" class="hidden" onchange="switchProject()"><option value="">-- Select Project --</option></select>
+            <button onclick="openProjectModal(false)" style="background:#2ecc71;">+ New</button>
+            <button onclick="deleteProject()" style="background:#e74c3c;">Delete</button>
+            <button onclick="window.print()" style="background:#95a5a6;">Print</button>
+            <div class="search-group">
+                <input type="search" id="search-bill" placeholder="🔍 Search all projects..." title="Searches every project: party, bill / ref no., amount, qty, date, notes, category, project name" oninput="onSearchInput()" onkeydown="if(event.key === 'Enter') searchEntries()">
+                <button onclick="searchEntries()" style="background:#f39c12; color:white; border:none; font-size: 12px;">Search</button>
+            </div>
+            <button onclick="toggleSettings(true)" class="btn-settings" title="Settings, overview, export & recycle bin">⚙️</button>
+        </div>
+    </div>
+
+    <div id="search-banner" class="search-banner hidden">
+        <span id="search-banner-text"></span>
+        <button onclick="clearSearch()">✕ Clear search</button>
+    </div>
+
+    <div class="summary-bar">
+        <div class="box box-purchase">Purchases<br><span id="sum-purchase">₹0</span></div>
+        <div class="box box-labour">Labour<br><span id="sum-labour">₹0</span></div>
+        <div class="box box-total">Total Expense<br><span id="sum-total">₹0</span></div>
+        <div class="box box-received">Received<br><span id="sum-received">₹0</span></div>
+        <div class="box box-pending">Pending from Customer<br><span id="sum-pending">₹0</span></div>
+        <div class="box box-profit hide-on-print">Profit / Loss<br><span id="sum-profit">₹0</span></div>
+    </div>
+
+    <div class="entry-section">
+        <div class="input-row">
+            <input type="date" id="date">
+            <select id="category" onchange="updateFormLabels()">
+                <option value="purchase">Material</option>
+                <option value="labour">Labour</option>
+                <option value="receipt">Payment Received (Customer)</option>
+            </select>
+            <div class="combo party-combo"><input type="text" id="party" placeholder="Vendor / Party (type to search)"></div>
+            <input type="text" id="bill" placeholder="Bill No." style="width:90px;">
+            <input type="number" id="qty" placeholder="Qty" style="width:70px;">
+            <input type="number" id="amt" placeholder="Amount" style="width:110px;">
+        </div>
+        <div class="action-row">
+            <input type="text" id="note" placeholder="Additional Notes" style="flex:1;">
+            <button class="btn-add" onclick="addEntry()">Add Entry</button>
+        </div>
+    </div>
+
+    <h3 class="head-material">Material Purchases</h3>
+    <div class="table-wrap">
+        <table class="cards">
+            <thead><tr><th>Date</th><th>Party Name</th><th>Bill</th><th>Qty</th><th>Amt</th><th class="action-col">Action</th></tr></thead>
+            <tbody id="purchase-body"></tbody>
+        </table>
+    </div>
+
+    <h3 class="head-labour">Installation & Labour</h3>
+    <div class="table-wrap">
+        <table class="cards">
+            <thead><tr><th>Date</th><th>Party Name</th><th>Bill</th><th>Qty</th><th>Amt</th><th class="action-col">Action</th></tr></thead>
+            <tbody id="labour-body"></tbody>
+        </table>
+    </div>
+
+    <h3 class="head-received">Payments Received from Customer</h3>
+    <div class="table-wrap">
+        <table class="cards">
+            <thead><tr><th>Date</th><th>Received From / Mode</th><th>Ref / Receipt No.</th><th>Amt</th><th class="action-col">Action</th></tr></thead>
+            <tbody id="receipt-body"></tbody>
+        </table>
+    </div>
+</div>
+
+<script>
+    const firebaseConfig = { databaseURL: "https://all-projects-pl-default-rtdb.firebaseio.com/" };
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+    const TRASH_DAYS = 30;
+    let currentProjectId = null;
+    let currentProjectInfo = null;
+    let currentProjRef = null;
+    let currentGlobalPassword = "admin789";
+    let editingProject = false;
+    let projectOrder = [];   // project ids sorted by start date (serial order)
+    let overviewRows = [];
+
+    document.getElementById('date').valueAsDate = new Date();
+
+    /* ---------- Helpers ---------- */
+    const num = v => parseFloat(v) || 0;
+    const inr = n => '₹' + num(n).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    const fmtDate = d => { if(!d) return '-'; const p = d.split('-'); return p.length === 3 ? `${p[2]}-${p[1]}-${p[0]}` : d; };
+    const statusOf = info => (info && info.status) || 'Ongoing';
+    const badge = s => `<span class="badge st-${s.replace(/\s/g,'').toLowerCase()}">${esc(s)}</span>`;
+    const sign = n => n < 0 ? 'neg' : 'pos';
+    const cell = (label, html, cls = '') => `<td data-label="${label}"${cls ? ` class="${cls}"` : ''}><span>${html}</span></td>`;
+    const emptyRow = (cols, msg) => `<tr><td colspan="${cols}" class="muted">${msg}</td></tr>`;
+
+    // Sort by start date (oldest first); projects without a start date go last
+    function byStart(a, b) {
+        const sa = a.start || '9999-99-99', sb = b.start || '9999-99-99';
+        if (sa !== sb) return sa < sb ? -1 : 1;
+        return (a.name || '').localeCompare(b.name || '');
+    }
+
+    function sumProject(proj) {
+        let pT = 0, lT = 0, rT = 0;
+        if (proj.entries) Object.values(proj.entries).forEach(e => { if (e.cat === 'purchase') pT += num(e.amt); else lT += num(e.amt); });
+        if (proj.receipts) Object.values(proj.receipts).forEach(r => rT += num(r.amt));
+        const val = num(proj.info?.value);
+        const exp = pT + lT;
+        return { pT, lT, rT, val, exp, pending: val - rT, profit: val - exp, cash: rT - exp };
+    }
+
+    // Shared row builders (project view + global search)
+    function entryRow(pid, k, item, projName) {
+        const proj = projName ? `<br><small style="color:#d32f2f;">[${esc(projName)}]</small>` : '';
+        const note = item.note ? `<br><small class="muted">${esc(item.note)}</small>` : '';
+        return `<tr>
+            ${cell('Date', fmtDate(item.date))}
+            ${cell('Party', (esc(item.party) || '-') + proj + note)}
+            ${cell('Bill', esc(item.bill) || '-')}
+            ${cell('Qty', esc(item.qty) || '-')}
+            ${cell('Amount', inr(item.amt))}
+            <td class="action-col"><button class="btn-row-edit" onclick="openEntryModal('${pid}','${k}','entry')">✎ Edit</button><button class="btn-del" onclick="deleteEntry('${pid}','${k}')">X</button></td>
+        </tr>`;
+    }
+    function receiptRow(pid, k, item, projName) {
+        const proj = projName ? `<br><small style="color:#d32f2f;">[${esc(projName)}]</small>` : '';
+        const note = item.note ? `<br><small class="muted">${esc(item.note)}</small>` : '';
+        return `<tr>
+            ${cell('Date', fmtDate(item.date))}
+            ${cell('From / Mode', (esc(item.party) || '-') + proj + note)}
+            ${cell('Ref No.', esc(item.bill) || '-')}
+            ${cell('Amount', inr(item.amt))}
+            <td class="action-col"><button class="btn-row-edit" onclick="openEntryModal('${pid}','${k}','receipt')">✎ Edit</button><button class="btn-del" onclick="deleteReceipt('${pid}','${k}')">X</button></td>
+        </tr>`;
+    }
+
+    /* ---------- Login & Settings ---------- */
+    function checkLogin() {
+        const enteredPass = document.getElementById('pass').value;
+        db.ref('settings/password').once('value', (s) => {
+            const dbPass = s.val() || 'admin789';
+            if(enteredPass === dbPass) {
+                currentGlobalPassword = dbPass;
+                document.getElementById('login-overlay').classList.add('hidden');
+                document.getElementById('app').classList.remove('hidden');
+                loadProjectList();
+                loadVendors();
+                purgeOldTrash();
+            } else { alert("Incorrect Password!"); }
+        });
+    }
+
+    function toggleSettings(show) {
+        document.getElementById('settings-overlay').classList.toggle('hidden', !show);
+        if(show) { loadGlobalOverview(); loadTrash(); renderVendors(); loadVendorStats(); }
+    }
+
+    function changePassword() {
+        const oldP = document.getElementById('old-pass').value;
+        const newP = document.getElementById('new-pass').value;
+        if(oldP !== currentGlobalPassword) return alert("Current password is incorrect.");
+        if(!newP) return alert("Enter a new password.");
+        db.ref('settings/password').set(newP).then(() => { currentGlobalPassword = newP; alert("Updated!"); });
+    }
+
+    /* ---------- Global Overview (also used for PDF / Excel) ---------- */
+    function loadGlobalOverview() {
+        db.ref('projects').once('value', (s) => {
+            overviewRows = [];
+            s.forEach(c => {
+                const proj = c.val() || {};
+                const info = proj.info || {};
+                overviewRows.push({ id: c.key, name: info.name || 'Unnamed', start: info.startDate || '', end: info.endDate || '', status: statusOf(info), ...sumProject(proj) });
+            });
+            overviewRows.sort(byStart);
+            renderOverview();
+        });
+    }
+
+    function currentFilter() {
+        return {
+            fStatus: document.getElementById('ov-status').value,
+            pendingOnly: document.getElementById('ov-pending-only').checked,
+            showProfit: document.getElementById('ov-show-profit').checked
+        };
+    }
+    function filteredRows() {
+        const { fStatus, pendingOnly } = currentFilter();
+        return overviewRows.filter(r => (!fStatus || r.status === fStatus) && (!pendingOnly || r.pending > 0));
+    }
+    function filterDescription() {
+        const { fStatus, pendingOnly } = currentFilter();
+        return [fStatus ? `Status: ${fStatus}` : 'All projects', pendingOnly ? 'with pending payments' : ''].filter(Boolean).join(' · ');
+    }
+
+    function renderOverview() {
+        const { showProfit } = currentFilter();
+        document.getElementById('overview-table').classList.toggle('no-profit', !showProfit);
+
+        const rows = filteredRows();
+        const tbody = document.getElementById('overview-body');
+        let t = { val: 0, rec: 0, pend: 0, exp: 0, prof: 0, cash: 0 };
+        let html = '';
+
+        rows.forEach((r, i) => {
+            t.val += r.val; t.rec += r.rT; t.pend += r.pending; t.exp += r.exp; t.prof += r.profit; t.cash += r.cash;
+            const perc = r.val > 0 ? ((r.profit / r.val) * 100).toFixed(2) + '%' : '-';
+            const endNote = r.end ? `<br><small style="color:#888;">Done: ${fmtDate(r.end)}</small>` : '';
+            html += `<tr>
+                <td>${i + 1}</td>
+                <td>${fmtDate(r.start)}</td>
+                <td class="name">${esc(r.name)}</td>
+                <td>${badge(r.status)}${endNote}</td>
+                <td>${inr(r.val)}</td>
+                <td>${inr(r.rT)}</td>
+                <td class="${r.pending > 0 ? 'neg' : ''}" style="font-weight:bold;">${inr(r.pending)}</td>
+                <td>${inr(r.exp)}</td>
+                <td class="col-profit ${sign(r.profit)}" style="font-weight:bold;">${inr(r.profit)}</td>
+                <td class="col-profit ${sign(r.profit)}">${perc}</td>
+                <td class="col-profit ${sign(r.cash)}">${inr(r.cash)}</td>
+            </tr>`;
+        });
+
+        if (!rows.length) html = '<tr><td colspan="11" style="color:#888;">No projects match this filter.</td></tr>';
+        const tPerc = t.val > 0 ? ((t.prof / t.val) * 100).toFixed(2) + '%' : '-';
+        html += `<tr style="background:#f1f8e9; font-weight:bold;">
+            <td colspan="4">TOTAL (${rows.length} projects)</td>
+            <td>${inr(t.val)}</td><td>${inr(t.rec)}</td><td class="${t.pend > 0 ? 'neg' : ''}">${inr(t.pend)}</td><td>${inr(t.exp)}</td>
+            <td class="col-profit ${sign(t.prof)}">${inr(t.prof)}</td><td class="col-profit">${tPerc}</td><td class="col-profit ${sign(t.cash)}">${inr(t.cash)}</td>
+        </tr>`;
+        tbody.innerHTML = html;
+
+        const today = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+        document.getElementById('pdf-sub').textContent = `${filterDescription()} · Sorted by start date · Generated on ${today}`;
+    }
+
+    function exportToPDF() {
+        const d = new Date().toISOString().slice(0, 10);
+        const target = document.getElementById('export-target');
+        const opt = {
+            margin: 8,
+            filename: `Projects_Overview_${d}.pdf`,
+            html2canvas: { scale: 2, windowWidth: 1200 },
+            pagebreak: { mode: ['css', 'legacy'], avoid: 'tr' },
+            jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' }
+        };
+        target.classList.add('pdf-mode');
+        html2pdf().set(opt).from(target).save().then(() => target.classList.remove('pdf-mode'), () => target.classList.remove('pdf-mode'));
+    }
+
+    /* ---------- Excel export ---------- */
+    // Turns 'yyyy-mm-dd' into a real Excel date (so it sorts/filters correctly)
+    const xlDate = d => { if (!d) return ''; const p = d.split('-').map(Number); return p.length === 3 && p[0] ? new Date(Date.UTC(p[0], p[1] - 1, p[2])) : d; };
+
+    function styleSheet(ws, widths, moneyCols = [], pctCols = []) {
+        ws['!cols'] = widths.map(w => ({ wch: w }));
+        const range = XLSX.utils.decode_range(ws['!ref']);
+        for (let R = 1; R <= range.e.r; R++) {
+            moneyCols.forEach(C => { const c = ws[XLSX.utils.encode_cell({ r: R, c: C })]; if (c && c.t === 'n') c.z = '#,##,##0.00'; });
+            pctCols.forEach(C => { const c = ws[XLSX.utils.encode_cell({ r: R, c: C })]; if (c && c.t === 'n') c.z = '0.00%'; });
+        }
+        ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: range.e.r, c: range.e.c } }) };
+        return ws;
+    }
+
+    function exportToExcel() {
+        if (typeof XLSX === 'undefined') return alert("Excel library could not load. Check your internet connection and try again.");
+        db.ref('projects').once('value', (s) => {
+            const all = s.val() || {};
+            const rows = filteredRows();
+            const { showProfit } = currentFilter();
+            const dOpt = { cellDates: true, dateNF: 'dd-mm-yyyy' };
+
+            // Sheet 1: Overview
+            const head = ['S.No', 'Start Date', 'Completion Date', 'Project Name', 'Status', 'Project Value', 'Amount Received', 'Pending from Customer', 'Purchases', 'Labour', 'Total Expenses'];
+            if (showProfit) head.push('Net Profit', 'Profit %', 'Cash Balance');
+            const ov = [head];
+            const t = { val: 0, rec: 0, pend: 0, p: 0, l: 0, exp: 0, prof: 0, cash: 0 };
+            rows.forEach((r, i) => {
+                t.val += r.val; t.rec += r.rT; t.pend += r.pending; t.p += r.pT; t.l += r.lT; t.exp += r.exp; t.prof += r.profit; t.cash += r.cash;
+                const line = [i + 1, xlDate(r.start), xlDate(r.end), r.name, r.status, r.val, r.rT, r.pending, r.pT, r.lT, r.exp];
+                if (showProfit) line.push(r.profit, r.val > 0 ? r.profit / r.val : '', r.cash);
+                ov.push(line);
+            });
+            const totalLine = ['', '', '', `TOTAL (${rows.length} projects)`, '', t.val, t.rec, t.pend, t.p, t.l, t.exp];
+            if (showProfit) totalLine.push(t.prof, t.val > 0 ? t.prof / t.val : '', t.cash);
+            ov.push(totalLine);
+            const wsOv = styleSheet(XLSX.utils.aoa_to_sheet(ov, dOpt),
+                [6, 12, 14, 30, 12, 15, 16, 20, 14, 14, 15, 15, 10, 15], [5, 6, 7, 8, 9, 10, 11, 13], showProfit ? [12] : []);
+
+            // Sheet 2: Expenses, Sheet 3: Payments (only for projects in the current filter)
+            const exp = [['Project', 'Date', 'Category', 'Party Name', 'Bill No.', 'Qty', 'Amount', 'Notes']];
+            const pay = [['Project', 'Date', 'Received From / Mode', 'Ref / Receipt No.', 'Amount', 'Notes']];
+            const byDate = (a, b) => (a.date || '').localeCompare(b.date || '');
+            rows.forEach(r => {
+                const proj = all[r.id] || {};
+                Object.values(proj.entries || {}).sort(byDate).forEach(e =>
+                    exp.push([r.name, xlDate(e.date), e.cat === 'purchase' ? 'Material' : 'Labour', e.party || '', e.bill || '', e.qty === '' || e.qty == null ? '' : num(e.qty), num(e.amt), e.note || '']));
+                Object.values(proj.receipts || {}).sort(byDate).forEach(p =>
+                    pay.push([r.name, xlDate(p.date), p.party || '', p.bill || '', num(p.amt), p.note || '']));
+            });
+            const wsExp = styleSheet(XLSX.utils.aoa_to_sheet(exp, dOpt), [30, 12, 10, 28, 12, 8, 14, 30], [6]);
+            const wsPay = styleSheet(XLSX.utils.aoa_to_sheet(pay, dOpt), [30, 12, 26, 18, 14, 30], [4]);
+
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, wsOv, 'Overview');
+            XLSX.utils.book_append_sheet(wb, wsExp, 'Expenses');
+            XLSX.utils.book_append_sheet(wb, wsPay, 'Payments Received');
+            XLSX.writeFile(wb, `Projects_Report_${new Date().toISOString().slice(0, 10)}.xlsx`);
+        });
+    }
+
+    /* ---------- Global Search (always searches ALL projects, every field) ---------- */
+    let searchActive = false, searchTimer = null;
+    const catLabel = (type, item) => type === 'receipt' ? 'Payment Received Receipt' : (item.cat === 'purchase' ? 'Material Purchase' : 'Labour Installation');
+    const longDate = d => { if (!d) return ''; const x = new Date(d + 'T00:00:00'); return isNaN(x) ? '' : x.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) + ' ' + x.toLocaleDateString('en-IN', { month: 'long' }); };
+
+    // Everything an entry can be found by: text, numbers (raw and ₹ formatted), bill no. (with and without dashes), dates in several formats
+    function haystack(item, type, projName, info) {
+        return [item.date, fmtDate(item.date), (item.date || '').split('-').reverse().join('/'), longDate(item.date),
+                item.party, item.bill, normBill(item.bill), item.note, item.qty, item.amt,
+                num(item.amt).toLocaleString('en-IN'), catLabel(type, item), projName, info?.status]
+            .filter(x => x != null && x !== '').join(' | ').toUpperCase();
+    }
+    function searchTokens(q) { return q.toUpperCase().replace(/₹/g, ' ').split(/\s+/).filter(Boolean); }
+    function matches(hay, tokens) {
+        const hayNoComma = hay.replace(/,/g, '');
+        return tokens.every(t => hay.includes(t) || hayNoComma.includes(t.replace(/,/g, '')) || hay.includes(t.replace(/[\/.]/g, '-')));
+    }
+
+    function onSearchInput() {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(() => {
+            if (document.getElementById('search-bill').value.trim()) searchEntries(); else if (searchActive) clearSearch();
+        }, 350);
+    }
+
+    function searchEntries() {
+        clearTimeout(searchTimer);
+        const q = document.getElementById('search-bill').value.trim();
+        if (!q) return clearSearch();
+        const tokens = searchTokens(q);
+        searchActive = true;
+        if (currentProjRef) { currentProjRef.off(); currentProjRef = null; } // pause live project view while showing results
+
+        db.ref('projects').once('value', (s) => {
+            const exp = [], rec = [];
+            const projectsHit = new Set();
+            s.forEach(child => {
+                const proj = child.val() || {};
+                const projName = proj.info?.name || 'Unnamed';
+                Object.entries(proj.entries || {}).forEach(([k, item]) => {
+                    if (matches(haystack(item, 'entry', projName, proj.info), tokens)) { exp.push({ pid: child.key, k, item, projName }); projectsHit.add(child.key); }
+                });
+                Object.entries(proj.receipts || {}).forEach(([k, item]) => {
+                    if (matches(haystack(item, 'receipt', projName, proj.info), tokens)) { rec.push({ pid: child.key, k, item, projName }); projectsHit.add(child.key); }
+                });
+            });
+            const newestFirst = (a, b) => (b.item.date || '').localeCompare(a.item.date || '');
+            exp.sort(newestFirst); rec.sort(newestFirst);
+
+            let pHTML = '', lHTML = '', rHTML = '', pT = 0, lT = 0, rT = 0;
+            exp.forEach(r => {
+                const row = entryRow(r.pid, r.k, r.item, r.projName);
+                if (r.item.cat === 'purchase') { pHTML += row; pT += num(r.item.amt); } else { lHTML += row; lT += num(r.item.amt); }
+            });
+            rec.forEach(r => { rHTML += receiptRow(r.pid, r.k, r.item, r.projName); rT += num(r.item.amt); });
+
+            document.getElementById('purchase-body').innerHTML = pHTML || emptyRow(6, 'No matching purchases found.');
+            document.getElementById('labour-body').innerHTML = lHTML || emptyRow(6, 'No matching labour found.');
+            document.getElementById('receipt-body').innerHTML = rHTML || emptyRow(5, 'No matching payments found.');
+            ['purchase-body', 'labour-body', 'receipt-body'].forEach(id => highlight(document.getElementById(id), tokens));
+
+            document.getElementById('header-project-name').innerText = 'Search Results';
+            document.getElementById('header-project-meta').innerHTML = '';
+            document.getElementById('header-project-value').innerHTML = '';
+            const total = exp.length + rec.length;
+            document.getElementById('search-banner-text').innerHTML =
+                `🔍 <b>${total}</b> result${total === 1 ? '' : 's'} for "<b>${esc(q)}</b>" across ${projectsHit.size} project${projectsHit.size === 1 ? '' : 's'}`;
+            document.getElementById('search-banner').classList.remove('hidden');
+            document.querySelector('.entry-section').classList.add('hidden');
+
+            document.getElementById('sum-purchase').innerText = inr(pT);
+            document.getElementById('sum-labour').innerText = inr(lT);
+            document.getElementById('sum-total').innerText = inr(pT + lT);
+            document.getElementById('sum-received').innerText = inr(rT);
+            document.getElementById('sum-pending').innerHTML = `- <br><small style="font-size: 14px; color: #555;">(Search Mode)</small>`;
+            document.getElementById('sum-profit').innerHTML = `- <br><small style="font-size: 14px; color: #555;">(Search Mode)</small>`;
+        });
+    }
+
+    // Leave search and go back to the project selected in the dropdown (if any)
+    function clearSearch() {
+        searchActive = false;
+        document.getElementById('search-bill').value = '';
+        document.getElementById('search-banner').classList.add('hidden');
+        switchProject();
+    }
+
+    // Highlights matched words inside the results (not inside buttons)
+    function highlight(root, tokens) {
+        const words = tokens.map(t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).filter(Boolean);
+        if (!words.length) return;
+        const re = new RegExp(`(${words.join('|')})`, 'gi');
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+            acceptNode: n => n.parentElement.closest('button') || !n.nodeValue.trim() ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
+        });
+        const nodes = []; while (walker.nextNode()) nodes.push(walker.currentNode);
+        nodes.forEach(n => {
+            re.lastIndex = 0;
+            if (!re.test(n.nodeValue)) return;
+            const frag = document.createDocumentFragment();
+            n.nodeValue.split(re).forEach((part, i) => {
+                if (i % 2) { const m = document.createElement('mark'); m.textContent = part; frag.appendChild(m); }
+                else if (part) frag.appendChild(document.createTextNode(part));
+            });
+            n.parentNode.replaceChild(frag, n);
+        });
+    }
+
+    /* ---------- Project list & dashboard ---------- */
+    function loadProjectList() {
+        db.ref('projects').on('value', (s) => {
+            const sel = document.getElementById('project-switcher');
+            const cur = sel.value;
+            const list = [];
+            s.forEach(c => { const info = (c.val() || {}).info || {}; list.push({ id: c.key, name: info.name || 'Unnamed', start: info.startDate || '', status: statusOf(info) }); });
+            list.sort(byStart);
+            projectOrder = list.map(p => p.id);
+            sel.innerHTML = '<option value="">-- Select Project --</option>' +
+                list.map((p, i) => `<option value="${p.id}">${i + 1}. ${esc(p.name)} (${esc(p.status)})</option>`).join('');
+            sel.value = projectOrder.includes(cur) ? cur : '';
+            projectOptions = list.map((p, i) => ({ id: p.id, label: `${i + 1}. ${p.name}`, sub: `${p.status}${p.start ? ' · Started ' + fmtDate(p.start) : ''}` }));
+            if (document.activeElement !== document.getElementById('project-search')) syncProjectSearch();
+            projectCombo.refresh();
+        });
+    }
+
+    function switchProject() {
+        const pid = document.getElementById('project-switcher').value;
+        if (currentProjRef) { currentProjRef.off(); currentProjRef = null; }
+        currentProjectId = pid;
+        searchActive = false;
+        syncProjectSearch();
+        document.getElementById('search-bill').value = '';
+        document.getElementById('search-banner').classList.add('hidden');
+        document.querySelector('.entry-section').classList.remove('hidden');
+        if(!pid) return clearDashboard();
+
+        currentProjRef = db.ref(`projects/${pid}`);
+        currentProjRef.on('value', (s) => {
+            const proj = s.val();
+            if (!proj) return clearDashboard();
+            const info = proj.info || {};
+            currentProjectInfo = info;
+            const serial = projectOrder.indexOf(pid) + 1;
+
+            document.getElementById('header-project-name').innerText = info.name || 'Unnamed';
+            document.getElementById('header-project-meta').innerHTML =
+                `S.No ${serial || '-'} &nbsp;·&nbsp; Started: ${fmtDate(info.startDate)} &nbsp;·&nbsp; ${badge(statusOf(info))}` +
+                (info.endDate ? ` &nbsp;·&nbsp; Completed: ${fmtDate(info.endDate)}` : '');
+            document.getElementById('header-project-value').innerHTML =
+                `Value: ${inr(info.value)} <button class="btn-edit" onclick="openProjectModal(true)">Edit Project</button>`;
+
+            let pHTML = '', lHTML = '', rHTML = '';
+            const byDate = (a, b) => (a[1].date || '').localeCompare(b[1].date || '');
+
+            if(proj.entries) Object.entries(proj.entries).sort(byDate).forEach(([k, item]) => {
+                const row = entryRow(pid, k, item);
+                if(item.cat === 'purchase') pHTML += row; else lHTML += row;
+            });
+
+            if(proj.receipts) Object.entries(proj.receipts).sort(byDate).forEach(([k, item]) => {
+                rHTML += receiptRow(pid, k, item);
+            });
+
+            document.getElementById('purchase-body').innerHTML = pHTML || emptyRow(6, 'No material purchases yet.');
+            document.getElementById('labour-body').innerHTML = lHTML || emptyRow(6, 'No labour entries yet.');
+            document.getElementById('receipt-body').innerHTML = rHTML || emptyRow(5, 'No payments received yet.');
+
+            const t = sumProject(proj);
+            const profitPerc = t.val > 0 ? ((t.profit / t.val) * 100).toFixed(2) : '0.00';
+            const recPerc = t.val > 0 ? ((t.rT / t.val) * 100).toFixed(0) : '0';
+
+            document.getElementById('sum-purchase').innerText = inr(t.pT);
+            document.getElementById('sum-labour').innerText = inr(t.lT);
+            document.getElementById('sum-total').innerText = inr(t.exp);
+            document.getElementById('sum-received').innerHTML = `${inr(t.rT)} <br><small style="font-size: 14px; color: #555;">(${recPerc}% of value)</small>`;
+            document.getElementById('sum-pending').innerText = inr(t.pending);
+            document.getElementById('sum-profit').innerHTML = `${inr(t.profit)} <br><small style="font-size: 14px; color: #555;">(${profitPerc}%)</small>`;
+        });
+    }
+
+    /* ---------- Create / Edit project ---------- */
+    function openProjectModal(isEdit) {
+        if (isEdit && !currentProjectId) return alert("Select project!");
+        editingProject = isEdit;
+        const info = isEdit ? (currentProjectInfo || {}) : {};
+        document.getElementById('pm-title').innerText = isEdit ? 'Edit Project' : 'New Project';
+        document.getElementById('pm-name').value = info.name || '';
+        document.getElementById('pm-value').value = info.value || '';
+        document.getElementById('pm-start').value = info.startDate || (isEdit ? '' : new Date().toISOString().slice(0, 10));
+        document.getElementById('pm-status').value = statusOf(info);
+        document.getElementById('pm-end').value = info.endDate || '';
+        document.getElementById('project-overlay').classList.remove('hidden');
+    }
+
+    function closeProjectModal() { document.getElementById('project-overlay').classList.add('hidden'); }
+
+    function saveProject() {
+        const data = {
+            name: document.getElementById('pm-name').value.trim(),
+            value: document.getElementById('pm-value').value,
+            startDate: document.getElementById('pm-start').value,
+            status: document.getElementById('pm-status').value,
+            endDate: document.getElementById('pm-end').value
+        };
+        if (!data.name) return alert("Enter project name.");
+        if (editingProject) {
+            db.ref(`projects/${currentProjectId}/info`).update(data).then(closeProjectModal);
+        } else {
+            const k = db.ref('projects').push().key;
+            db.ref(`projects/${k}/info`).set(data).then(() => {
+                closeProjectModal();
+                setTimeout(() => { document.getElementById('project-switcher').value = k; switchProject(); }, 300);
+            });
+        }
+    }
+
+    /* ---------- Soft delete (Recycle Bin) ---------- */
+    // Moves data from its original path into trash/ in one atomic update, so nothing is lost mid-way.
+    function moveToTrash(kind, pid, key, path, extra = {}) {
+        return db.ref(path).once('value').then(s => {
+            const data = s.val();
+            if (!data) throw new Error("Item not found (it may already be deleted).");
+            const tid = db.ref('trash').push().key;
+            return db.ref().update({
+                [path]: null,
+                [`trash/${tid}`]: { kind, pid, key, data, deletedAt: firebase.database.ServerValue.TIMESTAMP, ...extra }
+            });
+        });
+    }
+
+    const projectNameOf = pid => db.ref(`projects/${pid}/info/name`).once('value').then(s => s.val() || 'Unnamed');
+
+    function deleteProject() {
+        if(!currentProjectId) return alert("Select project!");
+        if(!confirm(`Move this project and ALL its entries & payments to the Recycle Bin?\n\nYou can restore it from Settings ⚙️ within ${TRASH_DAYS} days.`)) return;
+        const pid = currentProjectId;
+        if (currentProjRef) { currentProjRef.off(); currentProjRef = null; }
+        projectNameOf(pid)
+            .then(name => moveToTrash('project', pid, pid, `projects/${pid}`, { projectName: name }))
+            .then(() => { currentProjectId = null; document.getElementById('project-switcher').value = ''; syncProjectSearch(); clearDashboard(); })
+            .catch(err => alert("Could not delete: " + err.message));
+    }
+
+    // In global search mode there is no live listener, so re-run the search after a change
+    // Search results have no live listener, so re-run the search (and the duplicate scan, if shown) after a change
+    const refreshIfSearch = () => {
+        if (searchActive) searchEntries();
+        if (!document.getElementById('settings-overlay').classList.contains('hidden') && document.querySelector('#dup-body .dup-item')) scanDuplicates();
+    };
+
+    function deleteEntry(pid, k) {
+        if(!confirm("Move this entry to the Recycle Bin?")) return;
+        projectNameOf(pid)
+            .then(name => moveToTrash('entry', pid, k, `projects/${pid}/entries/${k}`, { projectName: name }))
+            .then(refreshIfSearch).catch(err => alert("Could not delete: " + err.message));
+    }
+    function deleteReceipt(pid, k) {
+        if(!confirm("Move this payment to the Recycle Bin?")) return;
+        projectNameOf(pid)
+            .then(name => moveToTrash('receipt', pid, k, `projects/${pid}/receipts/${k}`, { projectName: name }))
+            .then(refreshIfSearch).catch(err => alert("Could not delete: " + err.message));
+    }
+
+    const trashPath = t => t.kind === 'project' ? `projects/${t.pid}` : `projects/${t.pid}/${t.kind === 'receipt' ? 'receipts' : 'entries'}/${t.key}`;
+
+    function loadTrash() {
+        db.ref('trash').once('value', (s) => {
+            const items = [];
+            s.forEach(c => { items.push({ tid: c.key, ...c.val() }); });
+            items.sort((a, b) => (b.deletedAt || 0) - (a.deletedAt || 0));
+            document.getElementById('trash-count').textContent = items.length ? `(${items.length})` : '';
+
+            const typeName = { project: 'Project', entry: 'Expense', receipt: 'Payment' };
+            const html = items.map(t => {
+                const d = t.data || {};
+                const when = t.deletedAt ? new Date(t.deletedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '-';
+                const daysLeft = t.deletedAt ? Math.max(0, TRASH_DAYS - Math.floor((Date.now() - t.deletedAt) / 86400000)) : TRASH_DAYS;
+                let details, amount, label = typeName[t.kind] || t.kind;
+                if (t.kind === 'project') {
+                    const nE = Object.keys(d.entries || {}).length, nR = Object.keys(d.receipts || {}).length;
+                    details = `${nE} expense entries, ${nR} payments`;
+                    amount = inr(d.info?.value);
+                } else {
+                    if (t.kind === 'entry') label = d.cat === 'purchase' ? 'Material' : 'Labour';
+                    details = `${fmtDate(d.date)} · ${esc(d.party) || '-'}${d.bill ? ' · #' + esc(d.bill) : ''}${d.note ? `<br><small class="muted">${esc(d.note)}</small>` : ''}`;
+                    amount = inr(d.amt);
+                }
+                return `<tr>
+                    ${cell('Deleted On', `${when}<br><small class="muted">${daysLeft} days left</small>`)}
+                    ${cell('Type', `<span class="badge tag-${esc(t.kind)}">${esc(label)}</span>`)}
+                    ${cell('Project', esc(t.projectName || '-'))}
+                    ${cell('Details', details)}
+                    ${cell('Amount', amount)}
+                    <td class="action-col"><button class="btn-restore" onclick="restoreTrash('${t.tid}')">↩ Restore</button><button class="btn-del" onclick="deleteForever('${t.tid}')">Delete Forever</button></td>
+                </tr>`;
+            }).join('');
+            document.getElementById('trash-body').innerHTML = html || emptyRow(6, 'Recycle Bin is empty.');
+        });
+    }
+
+    function restoreTrash(tid) {
+        db.ref(`trash/${tid}`).once('value').then(s => {
+            const t = s.val();
+            if (!t) { loadTrash(); throw new Error("Item no longer in the Recycle Bin."); }
+            const path = trashPath(t);
+            const checks = [db.ref(path).once('value')];
+            if (t.kind !== 'project') checks.push(db.ref(`projects/${t.pid}/info`).once('value'));
+            return Promise.all(checks).then(([existing, parentInfo]) => {
+                if (existing.exists()) throw new Error("An item with the same ID already exists, so it can't be restored over it.");
+                if (parentInfo && !parentInfo.exists()) throw new Error(`Its project "${t.projectName || ''}" has been deleted. Restore the project first, then this item.`);
+                return db.ref().update({ [path]: t.data, [`trash/${tid}`]: null });
+            });
+        }).then(() => { loadTrash(); loadGlobalOverview(); refreshIfSearch(); })
+          .catch(err => alert(err.message));
+    }
+
+    function deleteForever(tid) {
+        if (!confirm("Permanently delete this item? This cannot be undone.")) return;
+        db.ref(`trash/${tid}`).remove().then(loadTrash);
+    }
+
+    function emptyTrash() {
+        if (!confirm("Permanently delete EVERYTHING in the Recycle Bin? This cannot be undone.")) return;
+        db.ref('trash').remove().then(loadTrash);
+    }
+
+    // Removes items older than TRASH_DAYS (runs on login)
+    function purgeOldTrash() {
+        const cutoff = Date.now() - TRASH_DAYS * 86400000;
+        db.ref('trash').orderByChild('deletedAt').endAt(cutoff).once('value', (s) => {
+            const updates = {};
+            s.forEach(c => { updates[`trash/${c.key}`] = null; });
+            if (Object.keys(updates).length) db.ref().update(updates);
+        });
+    }
+
+    /* ---------- Duplicate prevention ---------- */
+    // Bill numbers are compared ignoring case, spaces, dashes and slashes:  "GP-221" = "gp 221" = "GP/221"
+    function normBill(s) { return String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+    const normText = s => String(s ?? '').trim().toUpperCase().replace(/\s+/g, ' ');
+
+    /*  Rules (checked across ALL projects; Recycle Bin items are ignored):
+        - Material/Labour: same Bill No. + same Party            -> BLOCKED
+        - Material/Labour: same Bill No. but a different Party   -> warning, you can still save
+        - Payment: same Ref / Receipt No. (UTR, cheque no.)      -> BLOCKED
+        - Same project, same date + party + amount (+category)   -> warning, you can still save
+        `original` is the entry's saved values when editing, so unchanged old data never blocks an edit. */
+    function checkDuplicates(pid, type, data, skipKey, original) {
+        return db.ref('projects').once('value').then(s => {
+            const all = s.val() || {};
+            const nb = normBill(data.bill), np = normText(data.party);
+            const billChanged = !original || normBill(original.bill) !== nb || normText(original.party) !== np;
+            const coreChanged = !original || original.date !== data.date || normText(original.party) !== np || num(original.amt) !== num(data.amt) || (original.cat || '') !== (data.cat || '');
+            let block = null;
+            const warns = [];
+            Object.entries(all).forEach(([ppid, proj]) => {
+                const pname = proj.info?.name || 'Unnamed';
+                const list = type === 'receipt' ? proj.receipts : proj.entries;
+                Object.entries(list || {}).forEach(([k, e]) => {
+                    if (ppid === pid && k === skipKey) return;
+                    const where = `project "${pname}" on ${fmtDate(e.date)} for ${inr(e.amt)}`;
+                    if (nb && billChanged && normBill(e.bill) === nb) {
+                        if (type === 'receipt') block = block || `Ref / Receipt No. "${data.bill}" is already recorded in ${where}.`;
+                        else if (normText(e.party) === np) block = block || `Bill No. "${data.bill}" from "${data.party || '-'}" is already entered in ${where}.`;
+                        else warns.push(`Bill No. "${data.bill}" already exists for "${e.party || '-'}" in ${where}.`);
+                        return;
+                    }
+                    const sameBillOrBlank = !nb || !normBill(e.bill) || normBill(e.bill) === nb;
+                    if (coreChanged && ppid === pid && (e.date || '') === (data.date || '') && normText(e.party) === np &&
+                        num(e.amt) === num(data.amt) && (type === 'receipt' || e.cat === data.cat) && sameBillOrBlank) {
+                        warns.push(`An identical ${type === 'receipt' ? 'payment' : 'entry'} already exists in this project: ${fmtDate(e.date)}, "${e.party || '-'}", ${inr(e.amt)}.`);
+                    }
+                });
+            });
+            return { block, warns: [...new Set(warns)].slice(0, 5) };
+        });
+    }
+
+    // Returns true if it's OK to save
+    function passesDuplicateCheck(res) {
+        if (res.block) { alert("⛔ Duplicate not saved\n\n" + res.block + "\n\nEdit or delete the existing entry instead."); return false; }
+        if (res.warns.length) return confirm("⚠️ Possible duplicate\n\n• " + res.warns.join("\n• ") + "\n\nSave anyway?");
+        return true;
+    }
+
+    function scanDuplicates() {
+        const body = document.getElementById('dup-body');
+        body.innerHTML = emptyRow(4, 'Scanning...');
+        db.ref('projects').once('value', (s) => {
+            const groups = {};
+            s.forEach(c => {
+                const proj = c.val() || {}, pname = proj.info?.name || 'Unnamed';
+                Object.entries(proj.entries || {}).forEach(([k, e]) => {
+                    if (!normBill(e.bill)) return;
+                    const g = 'E|' + normBill(e.bill) + '|' + normText(e.party);
+                    (groups[g] = groups[g] || []).push({ pid: c.key, k, e, pname, type: 'entry' });
+                });
+                Object.entries(proj.receipts || {}).forEach(([k, e]) => {
+                    if (!normBill(e.bill)) return;
+                    const g = 'R|' + normBill(e.bill);
+                    (groups[g] = groups[g] || []).push({ pid: c.key, k, e, pname, type: 'receipt' });
+                });
+            });
+            const dups = Object.values(groups).filter(g => g.length > 1);
+            body.innerHTML = dups.map(g => {
+                const f = g[0];
+                const where = g.map(x => `<span class="dup-item">${esc(x.pname)} · ${fmtDate(x.e.date)} · ${inr(x.e.amt)}
+                    <button class="btn-row-edit" onclick="openEntryModal('${x.pid}','${x.k}','${x.type}')">✎</button><button class="btn-del" onclick="${x.type === 'receipt' ? 'deleteReceipt' : 'deleteEntry'}('${x.pid}','${x.k}')">X</button></span>`).join('');
+                return `<tr>
+                    ${cell('Type', f.type === 'receipt' ? 'Payment' : (f.e.cat === 'purchase' ? 'Material' : 'Labour'))}
+                    ${cell('Bill / Ref', esc(f.e.bill))}
+                    ${cell('Party', esc(f.e.party) || '-')}
+                    ${cell('Found In', where)}
+                </tr>`;
+            }).join('') || emptyRow(4, '✅ No duplicate bill / ref numbers found.');
+        });
+    }
+
+    /* ---------- Type-to-search dropdown (used for Vendor / Party and Project pickers) ---------- */
+    // getOptions() -> [{ id, label, sub }]; onPick(option) is called when an item is chosen.
+    // addNew(text) (optional) adds a "+ Add new" row at the bottom of the list.
+    function makeCombo(input, { getOptions, onPick, addNew, canAdd, addLabel = 'Add new' }) {
+        const list = document.createElement('div');
+        list.className = 'combo-list hidden';
+        input.parentNode.appendChild(list);
+        input.setAttribute('autocomplete', 'off');
+        let items = [], active = -1;
+
+        function render() {
+            const q = input.value.trim().toUpperCase();
+            const tokens = q.split(/\s+/).filter(Boolean);
+            const all = getOptions();
+            items = all.filter(o => tokens.every(t => (o.label + ' ' + (o.sub || '')).toUpperCase().includes(t))).slice(0, 60);
+            const exact = all.some(o => o.label.toUpperCase() === q);
+            if (addNew && (!canAdd || canAdd()) && q && !exact) items.push({ add: true, label: input.value.trim() });
+            active = items.length ? 0 : -1;
+            list.innerHTML = items.length ? items.map((o, i) => o.add
+                ? `<div class="combo-item combo-add" data-i="${i}">➕ ${esc(addLabel)} "<b>${esc(o.label)}</b>"</div>`
+                : `<div class="combo-item" data-i="${i}">${markText(o.label, tokens)}${o.sub ? `<small>${markText(o.sub, tokens)}</small>` : ''}</div>`).join('')
+                : `<div class="combo-empty">No match${addNew ? '' : ' found'}</div>`;
+            paint();
+            list.classList.remove('hidden');
+        }
+        function paint() {
+            list.querySelectorAll('.combo-item').forEach((el, i) => el.classList.toggle('active', i === active));
+            const el = list.querySelector('.combo-item.active'); if (el) el.scrollIntoView({ block: 'nearest' });
+        }
+        function pick(i) {
+            const o = items[i]; if (!o) return;
+            list.classList.add('hidden');
+            if (o.add) return addNew(o.label);
+            input.value = o.label;
+            onPick && onPick(o);
+        }
+        input.addEventListener('focus', () => { input.select(); render(); });
+        input.addEventListener('input', render);
+        input.addEventListener('blur', () => setTimeout(() => list.classList.add('hidden'), 150));
+        input.addEventListener('keydown', (ev) => {
+            const open = !list.classList.contains('hidden');
+            if (ev.key === 'ArrowDown') { ev.preventDefault(); if (!open) return render(); active = Math.min(active + 1, items.length - 1); paint(); }
+            else if (ev.key === 'ArrowUp') { ev.preventDefault(); active = Math.max(active - 1, 0); paint(); }
+            else if (ev.key === 'Enter' && open && active >= 0) { ev.preventDefault(); ev.stopPropagation(); pick(active); }
+            else if (ev.key === 'Escape' && open) { ev.stopPropagation(); list.classList.add('hidden'); }
+            else if (ev.key === 'Tab' && open && active >= 0 && input.value.trim() && !items[active].add) pick(active);
+        });
+        list.addEventListener('mousedown', (ev) => {
+            ev.preventDefault(); // keep focus in the input
+            const el = ev.target.closest('.combo-item'); if (el) pick(+el.dataset.i);
+        });
+        return { refresh: () => { if (document.activeElement === input) render(); } };
+    }
+    function markText(text, tokens) {
+        let html = esc(text);
+        const words = tokens.map(t => esc(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).filter(Boolean);
+        return words.length ? html.replace(new RegExp(`(${words.join('|')})`, 'gi'), '<mark>$1</mark>') : html;
+    }
+
+    /* ---------- Vendors (master list in Settings) ---------- */
+    let vendors = [];   // [{ id, name, type: 'Material'|'Labour'|'Both', phone, gstin, note }]
+    let editingVendorId = null, vendorAfterSave = null;
+    const PAY_MODES = ['Cash', 'UPI', 'NEFT', 'RTGS', 'IMPS', 'Cheque', 'Bank Transfer', 'Demand Draft'];
+    const vendorFits = (v, cat) => !cat || cat === 'receipt' || v.type === 'Both' || (cat === 'purchase' ? v.type === 'Material' : v.type === 'Labour');
+    const findVendor = name => vendors.find(v => normText(v.name) === normText(name));
+
+    function loadVendors() {
+        db.ref('vendors').on('value', (s) => {
+            vendors = [];
+            s.forEach(c => { vendors.push({ id: c.key, ...c.val() }); });
+            vendors.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+            partyCombo.refresh(); emPartyCombo.refresh();
+            if (!document.getElementById('settings-overlay').classList.contains('hidden')) renderVendors();
+        });
+    }
+
+    // Options for a party field: vendors of the right type, or payment modes for receipts
+    function partyOptions(cat) {
+        if (cat === 'receipt') return PAY_MODES.map(m => ({ id: m, label: m }));
+        return vendors.filter(v => vendorFits(v, cat))
+            .map(v => ({ id: v.id, label: v.name, sub: [v.type, v.phone, v.gstin].filter(Boolean).join(' · ') }));
+    }
+
+    const partyCombo = makeCombo(document.getElementById('party'), {
+        getOptions: () => partyOptions(document.getElementById('category').value),
+        onPick: () => document.getElementById('bill').focus(),
+        addNew: (name) => { if (document.getElementById('category').value === 'receipt') return; openVendorModal(null, name, document.getElementById('category').value, v => { document.getElementById('party').value = v.name; document.getElementById('bill').focus(); }); },
+        canAdd: () => document.getElementById('category').value !== 'receipt',
+        addLabel: 'Add vendor'
+    });
+    const emPartyCombo = makeCombo(document.getElementById('em-party'), {
+        getOptions: () => partyOptions(document.getElementById('em-cat').value),
+        addNew: (name) => { if (document.getElementById('em-cat').value === 'receipt') return; openVendorModal(null, name, document.getElementById('em-cat').value, v => { document.getElementById('em-party').value = v.name; }); },
+        canAdd: () => document.getElementById('em-cat').value !== 'receipt',
+        addLabel: 'Add vendor'
+    });
+
+    // Material / Labour entries must use a vendor from the list (old names are allowed if unchanged when editing)
+    function vendorOk(cat, party, originalParty) {
+        if (cat === 'receipt') return true;
+        if (!party) { alert("Select a vendor (Party Name) from the list."); return false; }
+        if (findVendor(party)) return true;
+        if (originalParty != null && normText(originalParty) === normText(party)) return true;
+        alert(`"${party}" is not in your vendor list.\n\nPick a vendor from the dropdown, or choose "➕ Add vendor" in the list (or add it in Settings ⚙️ → Vendors).`);
+        return false;
+    }
+
+    function openVendorModal(id, presetName = '', presetCat = '', after = null) {
+        editingVendorId = id; vendorAfterSave = after;
+        const v = id ? vendors.find(x => x.id === id) || {} : {};
+        document.getElementById('vm-title').innerText = id ? 'Edit Vendor' : 'Add Vendor';
+        document.getElementById('vm-name').value = v.name || presetName;
+        document.getElementById('vm-type').value = v.type || (presetCat === 'labour' ? 'Labour' : presetCat === 'purchase' ? 'Material' : 'Material');
+        document.getElementById('vm-phone').value = v.phone || '';
+        document.getElementById('vm-gstin').value = v.gstin || '';
+        document.getElementById('vm-note').value = v.note || '';
+        document.getElementById('vendor-overlay').classList.remove('hidden');
+        setTimeout(() => document.getElementById('vm-name').focus(), 50);
+    }
+    function closeVendorModal() { document.getElementById('vendor-overlay').classList.add('hidden'); editingVendorId = null; vendorAfterSave = null; }
+
+    function saveVendor() {
+        const data = {
+            name: document.getElementById('vm-name').value.trim().replace(/\s+/g, ' '),
+            type: document.getElementById('vm-type').value,
+            phone: document.getElementById('vm-phone').value.trim(),
+            gstin: document.getElementById('vm-gstin').value.trim().toUpperCase(),
+            note: document.getElementById('vm-note').value.trim()
+        };
+        if (!data.name) return alert("Enter vendor name.");
+        const clash = vendors.find(v => normText(v.name) === normText(data.name) && v.id !== editingVendorId);
+        if (clash) return alert(`Vendor "${clash.name}" already exists.`);
+        if (data.gstin && vendors.find(v => v.gstin && v.gstin === data.gstin && v.id !== editingVendorId)) return alert(`GSTIN ${data.gstin} is already used by another vendor.`);
+        const after = vendorAfterSave;
+
+        if (!editingVendorId) {
+            const id = db.ref('vendors').push().key;
+            return db.ref(`vendors/${id}`).set(data).then(() => { closeVendorModal(); after && after({ id, ...data }); });
+        }
+        const old = vendors.find(v => v.id === editingVendorId);
+        const id = editingVendorId;
+        db.ref(`vendors/${id}`).set(data).then(() => {
+            // Renamed? Update the party name on all existing entries too, so reports and search stay correct
+            if (old && normText(old.name) !== normText(data.name)) {
+                return db.ref('projects').once('value').then(s => {
+                    const updates = {};
+                    s.forEach(c => Object.entries((c.val() || {}).entries || {}).forEach(([k, e]) => {
+                        if (normText(e.party) === normText(old.name)) updates[`projects/${c.key}/entries/${k}/party`] = data.name;
+                    }));
+                    const n = Object.keys(updates).length;
+                    if (n && confirm(`Also rename "${old.name}" to "${data.name}" in ${n} existing entr${n === 1 ? 'y' : 'ies'}?`)) return db.ref().update(updates);
+                });
+            }
+        }).then(() => { closeVendorModal(); after && after({ id, ...data }); refreshIfSearch();
+            if (!document.getElementById('settings-overlay').classList.contains('hidden')) loadVendorStats(); });
+    }
+
+    function deleteVendor(id) {
+        const v = vendors.find(x => x.id === id); if (!v) return;
+        if (!confirm(`Remove vendor "${v.name}" from the list?\n\nPast entries keep the name; you just won't be able to pick it for new entries.`)) return;
+        db.ref(`vendors/${id}`).remove();
+    }
+
+    // Adds every party name already used in Material/Labour entries to the vendor list
+    function importVendors() {
+        db.ref('projects').once('value').then(s => {
+            const found = {};
+            s.forEach(c => Object.values((c.val() || {}).entries || {}).forEach(e => {
+                const name = String(e.party || '').trim().replace(/\s+/g, ' ');
+                if (!name || findVendor(name)) return;
+                const key = normText(name);
+                const t = e.cat === 'purchase' ? 'Material' : 'Labour';
+                if (!found[key]) found[key] = { name, type: t };
+                else if (found[key].type !== t) found[key].type = 'Both';
+            }));
+            const list = Object.values(found);
+            if (!list.length) return alert("All party names from your entries are already in the vendor list.");
+            if (!confirm(`Add ${list.length} vendor${list.length === 1 ? '' : 's'} found in your existing entries?\n\n${list.slice(0, 15).map(v => '• ' + v.name).join('\n')}${list.length > 15 ? '\n…' : ''}`)) return;
+            const updates = {};
+            list.forEach(v => { updates[`vendors/${db.ref('vendors').push().key}`] = v; });
+            return db.ref().update(updates);
+        });
+    }
+
+    let vendorStats = {};
+    function renderVendors() {
+        const q = (document.getElementById('vendor-filter').value || '').trim().toUpperCase();
+        const rows = vendors.filter(v => !q || [v.name, v.type, v.phone, v.gstin, v.note].join(' ').toUpperCase().includes(q));
+        document.getElementById('vendor-count').textContent = vendors.length ? `(${vendors.length})` : '';
+        document.getElementById('vendor-body').innerHTML = rows.map(v => {
+            const st = vendorStats[normText(v.name)] || { n: 0, amt: 0 };
+            return `<tr>
+                ${cell('Vendor', `<b>${esc(v.name)}</b>${v.note ? `<br><small class="muted">${esc(v.note)}</small>` : ''}`)}
+                ${cell('Type', esc(v.type))}
+                ${cell('Phone', esc(v.phone) || '-')}
+                ${cell('GSTIN', esc(v.gstin) || '-')}
+                ${cell('Entries', `${st.n} · ${inr(st.amt)}`)}
+                <td class="action-col"><button class="btn-row-edit" onclick="openVendorModal('${v.id}')">✎ Edit</button><button class="btn-del" onclick="deleteVendor('${v.id}')">X</button></td>
+            </tr>`;
+        }).join('') || emptyRow(6, vendors.length ? 'No vendor matches.' : 'No vendors yet. Click "+ Add Vendor" or "Import from entries".');
+    }
+    function loadVendorStats() {
+        db.ref('projects').once('value', s => {
+            vendorStats = {};
+            s.forEach(c => Object.values((c.val() || {}).entries || {}).forEach(e => {
+                const k = normText(e.party); const st = vendorStats[k] = vendorStats[k] || { n: 0, amt: 0 };
+                st.n++; st.amt += num(e.amt);
+            }));
+            renderVendors();
+        });
+    }
+
+    /* ---------- Project picker (type to search) ---------- */
+    let projectOptions = [];
+    const projectCombo = makeCombo(document.getElementById('project-search'), {
+        getOptions: () => projectOptions,
+        onPick: (o) => { document.getElementById('project-switcher').value = o.id; switchProject(); document.getElementById('project-search').blur(); }
+    });
+    // Show the selected project's name in the search box (or empty when none)
+    function syncProjectSearch() {
+        const id = document.getElementById('project-switcher').value;
+        const o = projectOptions.find(p => p.id === id);
+        document.getElementById('project-search').value = o ? o.label : '';
+    }
+    document.getElementById('project-search').addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== document.getElementById('project-search')) syncProjectSearch(); }, 200));
+
+    /* ---------- Entries ---------- */
+    function updateFormLabels() {
+        const isReceipt = document.getElementById('category').value === 'receipt';
+        document.getElementById('party').placeholder = isReceipt ? 'Received From / Mode (type or pick)' : 'Vendor / Party (type to search)';
+        const v = findVendor(document.getElementById('party').value);
+        const cat = document.getElementById('category').value;
+        if (document.getElementById('party').value && (isReceipt ? v : !v || !vendorFits(v, cat))) document.getElementById('party').value = '';
+        document.getElementById('bill').placeholder = isReceipt ? 'Ref No.' : 'Bill No.';
+        document.getElementById('qty').classList.toggle('hidden', isReceipt);
+    }
+
+    function addEntry() {
+        const pid = document.getElementById('project-switcher').value;
+        if(!pid || searchActive) return alert("Select a project first" + (searchActive ? " (clear the search)." : "!"));
+        const amt = document.getElementById('amt').value;
+        if(!num(amt)) return alert("Enter amount!");
+        const cat = document.getElementById('category').value;
+        const base = {
+            date: document.getElementById('date').value,
+            party: document.getElementById('party').value.trim(),
+            bill: document.getElementById('bill').value.trim(),
+            amt: amt,
+            note: document.getElementById('note').value.trim()
+        };
+        if (!vendorOk(cat, base.party, null)) return document.getElementById('party').focus();
+        if (cat !== 'receipt') base.party = findVendor(base.party).name;   // use the exact saved spelling
+        const type = cat === 'receipt' ? 'receipt' : 'entry';
+        const data = type === 'receipt' ? base : { ...base, qty: document.getElementById('qty').value, cat };
+        const btn = document.querySelector('.btn-add');
+        if (btn.disabled) return;           // stops double-click double entries
+        btn.disabled = true;
+        checkDuplicates(pid, type, data, null, null)
+            .then(res => {
+                if (!passesDuplicateCheck(res)) return;
+                return db.ref(`projects/${pid}/${type === 'receipt' ? 'receipts' : 'entries'}`).push(data)
+                    .then(() => ['party', 'bill', 'qty', 'amt', 'note'].forEach(id => document.getElementById(id).value = ''));
+            })
+            .catch(err => alert("Could not save: " + err.message))
+            .finally(() => { btn.disabled = false; });
+    }
+
+    /* ---------- Edit entry / payment ---------- */
+    let editingEntry = null; // { pid, key, type: 'entry' | 'receipt' }
+
+    function openEntryModal(pid, key, type) {
+        const node = type === 'receipt' ? 'receipts' : 'entries';
+        db.ref(`projects/${pid}/${node}/${key}`).once('value', (s) => {
+            const e = s.val();
+            if (!e) return alert("This entry no longer exists.");
+            editingEntry = { pid, key, type, original: e };
+            document.getElementById('em-date').value = e.date || '';
+            document.getElementById('em-cat').value = type === 'receipt' ? 'receipt' : (e.cat === 'purchase' ? 'purchase' : 'labour');
+            document.getElementById('em-party').value = e.party || '';
+            document.getElementById('em-bill').value = e.bill || '';
+            document.getElementById('em-qty').value = e.qty || '';
+            document.getElementById('em-amt').value = e.amt || '';
+            document.getElementById('em-note').value = e.note || '';
+            updateEntryModalLabels();
+            document.getElementById('entry-overlay').classList.remove('hidden');
+        });
+    }
+
+    function updateEntryModalLabels() {
+        const isReceipt = document.getElementById('em-cat').value === 'receipt';
+        document.getElementById('em-title').innerText = isReceipt ? 'Edit Payment' : 'Edit Entry';
+        document.getElementById('em-party-label').innerText = isReceipt ? 'Received From / Mode' : 'Vendor / Party';
+        document.getElementById('em-bill-label').innerText = isReceipt ? 'Ref / Receipt No.' : 'Bill No.';
+        document.getElementById('em-qty-wrap').classList.toggle('hidden', isReceipt);
+    }
+
+    function closeEntryModal() {
+        document.getElementById('entry-overlay').classList.add('hidden');
+        editingEntry = null;
+    }
+
+    function saveEntryEdit() {
+        if (!editingEntry) return;
+        const { pid, key, type, original } = editingEntry;
+        const amt = document.getElementById('em-amt').value;
+        if (!num(amt)) return alert("Enter amount!");
+        const newCat = document.getElementById('em-cat').value;
+        const base = {
+            date: document.getElementById('em-date').value,
+            party: document.getElementById('em-party').value.trim(),
+            bill: document.getElementById('em-bill').value.trim(),
+            amt: amt,
+            note: document.getElementById('em-note').value.trim()
+        };
+        if (!vendorOk(newCat, base.party, type !== 'receipt' ? original.party : null)) return;
+        if (newCat !== 'receipt' && findVendor(base.party)) base.party = findVendor(base.party).name;
+        const newType = newCat === 'receipt' ? 'receipt' : 'entry';
+        const data = newType === 'receipt' ? base : { ...base, qty: document.getElementById('em-qty').value, cat: newCat };
+        const oldPath = `projects/${pid}/${type === 'receipt' ? 'receipts' : 'entries'}/${key}`;
+        const newPath = `projects/${pid}/${newType === 'receipt' ? 'receipts' : 'entries'}/${key}`;
+
+        // Same table: overwrite in place. Category moved between expense <-> payment: move it atomically.
+        const updates = {};
+        if (oldPath !== newPath) updates[oldPath] = null;
+        updates[newPath] = data;
+        const btn = document.querySelector('#entry-overlay .btn-save');
+        if (btn.disabled) return;
+        btn.disabled = true;
+        // If the entry moved between expense <-> payment, check it as a brand-new item of the new type
+        checkDuplicates(pid, newType, data, key, newType === type ? original : null)
+            .then(res => {
+                if (!passesDuplicateCheck(res)) return;
+                return db.ref().update(updates).then(() => { closeEntryModal(); refreshIfSearch(); });
+            })
+            .catch(err => alert("Could not save: " + err.message))
+            .finally(() => { btn.disabled = false; });
+    }
+
+    // Keyboard: Esc closes popups, Enter saves the edit popup
+    document.addEventListener('keydown', (ev) => {
+        const entryOpen = !document.getElementById('entry-overlay').classList.contains('hidden');
+        const vendorOpen = !document.getElementById('vendor-overlay').classList.contains('hidden');
+        if (ev.key === 'Escape') { if (vendorOpen) return closeVendorModal(); if (entryOpen) closeEntryModal(); closeProjectModal(); }
+        if (ev.key === 'Enter' && vendorOpen && ev.target.tagName === 'INPUT') return saveVendor();
+        if (ev.key === 'Enter' && entryOpen && !vendorOpen && ev.target.tagName === 'INPUT') saveEntryEdit();
+    });
+
+    function clearDashboard() {
+        currentProjectInfo = null;
+        document.getElementById('header-project-name').innerText = "Select Project";
+        document.getElementById('header-project-meta').innerHTML = '';
+        document.getElementById('header-project-value').innerText = 'Project Value: ₹0';
+        ['purchase-body', 'labour-body', 'receipt-body'].forEach(id => document.getElementById(id).innerHTML = '');
+        ['sum-purchase', 'sum-labour', 'sum-total', 'sum-received', 'sum-pending'].forEach(id => document.getElementById(id).innerText = '₹0');
+        document.getElementById('sum-profit').innerHTML = '₹0 <br><small style="font-size: 14px; color: #555;">(0.00%)</small>';
+    }
+</script>
+</body>
+</html>
